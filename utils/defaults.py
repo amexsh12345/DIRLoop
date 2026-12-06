@@ -4,7 +4,7 @@ EMBED_DIM = 768
 DEPTH = 4
 MULTI_DEPTH = 0
 FPS = 1
-USE_VIDEO_FRAMES = 3
+USE_VIDEO_FRAMES = 1
 TEXT_DIM = 300
 
 # DIR standardization (Supp. Sec. A)

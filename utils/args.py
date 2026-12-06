@@ -38,7 +38,10 @@ def get_arguments():
     p.add_argument('--ks_train_list', default='', type=str)
     p.add_argument('--ks_valid_list', default='', type=str)
     p.add_argument('--ks_test_list', default='', type=str)
-    p.add_argument('--ks_valid_from_train', default=False, type=_str2bool, nargs='?', const=True)
+    p.add_argument('--ks_valid_from_train', default=True, type=_str2bool, nargs='?', const=True,
+                   help='Validation uses original training media; False is rejected.')
+    p.add_argument('--ks_train_audio_root', default='', type=str, help='Raw training WAV root; defaults to <data_path>/train_audio')
+    p.add_argument('--ks_test_audio_root', default='', type=str, help='Raw test WAV root; defaults to <data_path>/test_audio')
 
     # ---- training ----
     p.add_argument('--epochs', default=50, type=int)
@@ -51,6 +54,8 @@ def get_arguments():
     p.add_argument('--num_workers', default=8, type=int)
     p.add_argument('--gpu_ids', default='0', type=str)
     p.add_argument('--experiment_root_dir', default='exp', type=str)
+    p.add_argument('--evaluate_test', action='store_true',
+                   help='Evaluate test once after validation selection. Enable only after hyperparameters are frozen.')
     p.add_argument('--pretrain_path', default='', type=str,
                    help='Optional ViT checkpoint for CREMA-D / Kinetics-Sounds')
 
@@ -132,6 +137,8 @@ def _apply_method(args):
 
 
 def _inject_frozen(args):
+    args.input_protocol = 'paper-logmel-singleframe-v1'
+    args.selection_split = 'valid'
     args.fusion_method = 'attention'
     args.edim = FD.EMBED_DIM
     args.depth = FD.DEPTH

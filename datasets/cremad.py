@@ -1,12 +1,11 @@
 import csv
 import os
 
-import librosa
-import numpy as np
-import torch
 from PIL import Image
 from torch.utils.data import Dataset
 from torchvision import transforms
+from .preprocessing import frame_files, log_mel
+from .protocol import audit_splits, split_paths
 
 
 class CramedDataset(Dataset):
@@ -16,6 +15,10 @@ class CramedDataset(Dataset):
         self.audio = []
         self.label = []
         self.mode = mode
+        if mode not in ('train', 'val', 'valid', 'test'):
+            raise ValueError(f'Unknown split: {mode}')
+        audit_splits(args)
+        self.sample_ids = []
         self.data_root = getattr(args, 'data_path', None) or '/data/Lab105/Datasets/CREMA-D'
         class_dict = {'NEU': 0, 'HAP': 1, 'SAD': 2, 'FEA': 3, 'DIS': 4, 'ANG': 5}
         self.visual_feature_path = os.path.join(self.data_root, 'CREMAD')
@@ -23,7 +26,7 @@ class CramedDataset(Dataset):
         legacy_train = os.path.join(self.data_root, 'CREMAD/train.csv')
         legacy_test = os.path.join(self.data_root, 'CREMAD/test.csv')
         train_csv = getattr(args, 'cremad_train_csv', '') or legacy_train
-        valid_csv = getattr(args, 'cremad_valid_csv', '') or legacy_test
+        valid_csv = split_paths(args)['valid']
         test_csv = getattr(args, 'cremad_test_csv', '') or legacy_test
         if mode == 'train':
             csv_file = train_csv
@@ -40,19 +43,21 @@ class CramedDataset(Dataset):
                     item[0],
                 )
                 if os.path.exists(audio_path) and os.path.exists(visual_path):
+                    if not frame_files(visual_path):
+                        raise FileNotFoundError(f'No face frames: {visual_path}')
+                    self.sample_ids.append(item[0])
                     self.image.append(visual_path)
                     self.audio.append(audio_path)
                     self.label.append(class_dict[item[1]])
+                else:
+                    raise FileNotFoundError(f'Missing CREMA-D media: {audio_path}, {visual_path}')
         print('CREMA-D %s: %d samples' % (mode, len(self.label)))
 
     def __len__(self):
         return len(self.image)
 
     def __getitem__(self, idx):
-        samples, _ = librosa.load(self.audio[idx], sr=22050)
-        resamples = np.tile(samples, 3)[:22050 * 3]
-        resamples = np.clip(resamples, -1.0, 1.0)
-        spectrogram = np.log(np.abs(librosa.stft(resamples, n_fft=512, hop_length=353)) + 1e-7)
+        spectrogram = log_mel(self.audio[idx], seconds=3)
         if self.mode == 'train':
             transform = transforms.Compose([
                 transforms.RandomResizedCrop(224),
@@ -66,13 +71,6 @@ class CramedDataset(Dataset):
                 transforms.ToTensor(),
                 transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
             ])
-        image_samples = os.listdir(self.image[idx])
-        pick_num = self.args.use_video_frames
-        select_index = np.random.choice(len(image_samples), size=pick_num, replace=True)
-        select_index.sort()
-        images = torch.zeros((pick_num, 3, 224, 224))
-        for i in range(pick_num):
-            img = Image.open(os.path.join(self.image[idx], image_samples[select_index[i]])).convert('RGB')
-            images[i] = transform(img)
-        images = images.permute((1, 0, 2, 3))
+        with Image.open(frame_files(self.image[idx])[0]) as img:
+            images = transform(img.convert('RGB')).unsqueeze(1)
         return {'a': spectrogram, 'v': images, 'label': self.label[idx], 'idx': idx}

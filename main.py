@@ -12,6 +12,8 @@ from train import train
 from utils.args import get_arguments
 from utils.misc import get_logger, setup_seed, weight_init
 from validate import valid
+from selection import fit
+from datasets.protocol import audit_splits, write_audit
 
 
 def prepare_exp(args):
@@ -31,6 +33,10 @@ def prepare_exp(args):
 
 
 def get_loader(args):
+    if args.dataset != 'MOSEI':
+        audit = audit_splits(args)
+        if getattr(args, 'exp_root', ''):
+            write_audit(args, audit)
     if args.dataset == 'KineticSound':
         from datasets.kinetics_sounds import KSDataset
         train_ds = KSDataset(args, mode='train')
@@ -78,6 +84,15 @@ def build_model(args, n_classes, gpu_ids, device):
             keys = [k for k in list(state.keys()) if k.startswith('bot')]
             for k in keys:
                 del state[k]
+            target = model.encoder.state_dict()
+            # New log-Mel/single-frame token grids differ from legacy positional grids.
+            # Reinitialize only mismatched positional embeddings, never arbitrary layers.
+            for k in list(state):
+                if k in target and state[k].shape != target[k].shape:
+                    if 'pos_embed' not in k:
+                        raise ValueError(f'Incompatible pretrained tensor {k}: {state[k].shape} vs {target[k].shape}')
+                    print(f'Reinitializing positional embedding {k}: {state[k].shape} -> {target[k].shape}')
+                    del state[k]
             missing, unexpected = model.encoder.load_state_dict(state, strict=False)
             print('Loaded pretrain from %s (missing=%d unexpected=%d)' % (
                 pretrain, len(missing), len(unexpected),
@@ -103,7 +118,7 @@ def main():
     gpu_ids = list(range(torch.cuda.device_count()))
     device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
 
-    n_classes, train_loader, test_loader, _valid_loader = get_loader(args)
+    n_classes, train_loader, test_loader, valid_loader = get_loader(args)
     model = build_model(args, n_classes, gpu_ids, device)
 
     if args.optimizer == 'sgd':
@@ -123,28 +138,8 @@ def main():
     )
     train_logger, val_logger = get_logger(exp_root)
 
-    best_acc = 0.0
-    for epoch in range(args.epochs):
-        print('Epoch: %d' % epoch)
-        batch_loss, _, _ = train(
-            args, epoch, model, device, train_loader, optimizer, scheduler,
-            logger=train_logger, scaler=scaler,
-        )
-        acc, acc_a, acc_v = valid(args, model, device, test_loader, epoch, val_logger)
-        print('Loss: %.3f, Acc: %.3f (prev best %.3f)' % (batch_loss, acc, best_acc))
-        if acc > best_acc:
-            best_acc = float(acc)
-            with open(os.path.join(ckpt_path, 'best.txt'), 'w') as f:
-                f.write('epoch %d, acc %.3f' % (epoch, best_acc))
-            torch.save({
-                'saved_epoch': epoch,
-                'method': args.method,
-                'acc': acc,
-                'model': model.state_dict(),
-                'optimizer': optimizer.state_dict(),
-                'scheduler': scheduler.state_dict(),
-            }, os.path.join(ckpt_path, 'best.pth'))
-            print('Saved best.pth')
+    fit(args, model, device, train_loader, valid_loader, test_loader,
+        optimizer, scheduler, scaler, train, valid, train_logger, val_logger)
 
 
 if __name__ == '__main__':

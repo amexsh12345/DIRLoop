@@ -27,11 +27,11 @@ def mm_transformer_encoder(args):
         )
     elif dset in ['CREMAD', 'KineticSound']:
         if dset == 'CREMAD':
-            input_fdim = 188
-            input_tdim = 257
+            input_fdim = 64
+            input_tdim = 301  # 3 s at 16 kHz, 10 ms hop, centered STFT
         else:
-            input_fdim = 128
-            input_tdim = 1024
+            input_fdim = 64
+            input_tdim = 1001  # 10 s, same audio frontend
         model = MBTBackbone(
             embed_dim=edim,
             depth=depth + multi_depth,

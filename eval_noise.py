@@ -68,6 +68,8 @@ def main():
     cfg_path = os.path.normpath(cfg_path)
     with open(cfg_path) as f:
         cfg = json.load(f)
+    if cfg.get('input_protocol') != 'paper-logmel-singleframe-v1':
+        raise ValueError('Checkpoint config predates the verified log-Mel/single-frame protocol. Do not relabel legacy checkpoints as paper-protocol results.')
 
     # Rebuild args via a temporary argv from saved config keys that get_arguments knows
     import sys
@@ -75,10 +77,15 @@ def main():
     for k, v in cfg.items():
         if k in ('exp_root', 'n_classes', 'qes_enabled', 'dgr_enabled', 'dgr_s_enabled',
                  'eval_use_qes', 'fusion_method', 'edim', 'depth', 'multi_depth',
-                 'fps', 'use_video_frames', 'text_dim', 'mosei_n_classes'):
+                 'fps', 'use_video_frames', 'text_dim', 'mosei_n_classes',
+                 'input_protocol', 'selection_split'):
             continue
         if isinstance(v, bool):
-            argv.extend(['--' + k, 'True' if v else 'False'])
+            if k in ('use_text', 'evaluate_test'):
+                if v:
+                    argv.append('--' + k)
+            else:
+                argv.extend(['--' + k, 'True' if v else 'False'])
         elif v is None or v == '':
             continue
         else:
