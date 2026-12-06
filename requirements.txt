@@ -1,0 +1,9 @@
+torch>=1.13
+torchvision
+timm
+transformers
+librosa
+numpy
+scipy
+Pillow
+tqdm
